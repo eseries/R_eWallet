@@ -15,6 +15,21 @@ async fn main() {
         .await
         .expect("could not bind to address");
 
+        //load .env with dotenvy::dotenvy::dotenv().ok();
+dotenvy::dotenv().ok();
+
+//Read DATABASE_URL from .env
+let database_url = std::env::var("DATABASE_URL").expect("DATABASE_URL must be set in .env");
+
+//create pgPool with
+let db_pool = sqlx::PgPool::connect(&database_url).await.expect("Failed to create pool");
+
+//Print connected to database
+println!("Connected to database: {}", database_url);
+
+//Then start existing / health server.
+
     println!("ledger listening on http://{addr}");
     axum::serve(listener, app).await.expect("server error");
 }
+
