@@ -1,32 +1,44 @@
-use axum::{Json, Router, routing::get};
+use axum::{Json, Router, extract::State, routing::get};
 use serde_json::{Value, json};
-use sqlx::postgres::PgPoolOptions;
+use sqlx::{PgPool, postgres::PgPoolOptions};
 
-async fn health() -> Json<Value> {
-    Json(json!({ "status": "ok", "service": "ledger" }))
+// Axum clones the state for every request. Cloning is cheap because a PgPool is
+// just a handle (an Arc inside) to one shared set of database connections.
+#[derive(Clone)]
+struct AppState {
+    pool: PgPool,
+}
+
+// The State extractor hands this handler the shared AppState.
+async fn health(State(state): State<AppState>) -> Json<Value> {
+    // Keep only whether the query worked. Never return the error text to the client.
+    let db_ok = sqlx::query("SELECT 1").execute(&state.pool).await.is_ok();
+    let db_status = if db_ok { "ok" } else { "error" };
+
+    Json(json!({
+        "status": "ok",
+        "service": "ledger",
+        "db": db_status,
+    }))
 }
 
 #[tokio::main]
 async fn main() -> Result<(), Box<dyn std::error::Error>> {
-    // Load .env. dotenvy searches the current folder and its parents.
-    // `.ok()` ignores a missing file, so real environment variables still work in production.
     dotenvy::dotenv().ok();
-
-    // `?` returns the error from main instead of panicking.
     let database_url = std::env::var("DATABASE_URL")?;
 
-    // Connect to the database BEFORE accepting requests.
     let pool = PgPoolOptions::new()
         .max_connections(5)
         .connect(&database_url)
         .await?;
-    println!("connected to database"); // never print the URL: real ones contain passwords
+    println!("connected to database");
 
-    // `pool` is unused until step 2 (AppState), so Rust would warn about it.
-    // This line keeps the compiler quiet for now; remove it when you add AppState.
-    let _ = &pool;
+    // This MOVES the pool into the state, so no .clone() is needed here.
+    let state = AppState { pool };
 
-    let app = Router::new().route("/health", get(health));
+    let app = Router::new()
+        .route("/health", get(health))
+        .with_state(state);
 
     // Bind to localhost only. The ledger must never be reachable from the internet.
     let addr = "127.0.0.1:4000";
