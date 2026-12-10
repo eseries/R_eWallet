@@ -4,3 +4,6 @@ target
 .next
 dist
 .DS_Store
+
+*.tsbuildinfo
+coverage
